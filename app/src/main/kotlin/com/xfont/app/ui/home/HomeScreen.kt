@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -14,8 +15,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -96,15 +100,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xfont.app.manager.FontFileManager
@@ -124,7 +133,7 @@ fun HomeScreen(
     currentFolder: File,
     onCurrentFolderChange: (File) -> Unit,
     breadcrumbs: SnapshotStateList<BreadcrumbItem>,
-    lazyListState: LazyListState,
+    folderVisitSeed: Int = 1,
     lastTappedItemUri: Uri? = null,
     onLastTappedItemUriChange: (Uri?) -> Unit = {},
     folderScrollPositions: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
@@ -135,6 +144,7 @@ fun HomeScreen(
     triggerAddFont: Int = 0,
     triggerAddFolder: Int = 0,
     triggerCreateFolder: Int = 0,
+    onResetSearchFocusTrigger: () -> Unit = {},
     onResetTriggerAddFont: () -> Unit = {},
     onResetTriggerAddFolder: () -> Unit = {},
     onResetTriggerCreateFolder: () -> Unit = {},
@@ -163,12 +173,7 @@ fun HomeScreen(
     LaunchedEffect(searchFocusTrigger) {
         if (searchFocusTrigger > 0) {
             searchFocusRequester.requestFocus()
-        }
-    }
-
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (lazyListState.isScrollInProgress) {
-            focusManager.clearFocus()
+            onResetSearchFocusTrigger()
         }
     }
 
@@ -265,29 +270,6 @@ fun HomeScreen(
         refreshCurrentDirectory()
     }
 
-    LaunchedEffect(currentFolder, items) {
-        if (items.isNotEmpty()) {
-            val saved = folderScrollPositions[currentFolder.absolutePath]
-            if (saved != null) {
-                val safeIndex = saved.first.coerceAtMost(items.size - 1)
-                lazyListState.scrollToItem(safeIndex, saved.second)
-                onLastTappedItemUriChange(null)
-            } else if (lastTappedItemUri != null) {
-                val targetIdx = items.indexOfFirst {
-                    it.uri == lastTappedItemUri || (lastTappedItemUri.path != null && it.file?.absolutePath == lastTappedItemUri.path)
-                }
-                if (targetIdx != -1) {
-                    lazyListState.scrollToItem(targetIdx)
-                } else {
-                    lazyListState.scrollToItem(0, 0)
-                }
-                onLastTappedItemUriChange(null)
-            } else {
-                lazyListState.scrollToItem(0, 0)
-            }
-        }
-    }
-
     LaunchedEffect(items) {
         if (items.isNotEmpty()) {
             fileManager.prewarmFonts(items)
@@ -305,7 +287,6 @@ fun HomeScreen(
             focusManager.clearFocus()
             searchQuery = ""
         } else if (breadcrumbs.size > 1) {
-            folderScrollPositions[currentFolder.absolutePath] = Pair(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
             onLastTappedItemUriChange(Uri.fromFile(currentFolder))
             breadcrumbs.removeLastOrNull()
             val parent = breadcrumbs.lastOrNull()?.file ?: fileManager.getRootFontsDirectory()
@@ -364,7 +345,6 @@ fun HomeScreen(
                     } else {
                         if (breadcrumbs.size > 1) {
                             IconButton(onClick = {
-                                folderScrollPositions[currentFolder.absolutePath] = Pair(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
                                 onLastTappedItemUriChange(Uri.fromFile(currentFolder))
                                 breadcrumbs.removeLastOrNull()
                                 val parent = breadcrumbs.lastOrNull()?.file ?: fileManager.getRootFontsDirectory()
@@ -458,7 +438,6 @@ fun HomeScreen(
                                 onClick = {
                                     val idx = breadcrumbs.indexOf(crumb)
                                     if (idx != -1 && idx < breadcrumbs.size - 1) {
-                                        folderScrollPositions[currentFolder.absolutePath] = Pair(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
                                         val nextCrumb = breadcrumbs.getOrNull(idx + 1)
                                         if (nextCrumb?.uri != null) {
                                             onLastTappedItemUriChange(nextCrumb.uri)
@@ -515,126 +494,181 @@ fun HomeScreen(
                         ) { onFabExpandedChange(false) }
                 )
             }
-            if (items.isEmpty() && searchQuery.isBlank() && !isLoading) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            focusManager.clearFocus()
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.outline
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "This folder is empty",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Tap + to add fonts, folders, or copy files to Android/media/com.xfont.app/fonts",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
+            AnimatedContent(
+                targetState = currentFolder.absolutePath,
+                transitionSpec = {
+                    val springSpec = spring<IntOffset>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    val fadeSpring = spring<Float>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    val isGoingDeeper = targetState.length >= initialState.length
+                    if (isGoingDeeper) {
+                        (slideInHorizontally(animationSpec = springSpec) { it } +
+                                fadeIn(animationSpec = fadeSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = springSpec) { -(it * 0.28f).toInt() } +
+                                        fadeOut(animationSpec = fadeSpring))
+                    } else {
+                        (slideInHorizontally(animationSpec = springSpec) { -(it * 0.28f).toInt() } +
+                                fadeIn(animationSpec = fadeSpring)) togetherWith
+                                (slideOutHorizontally(animationSpec = springSpec) { it } +
+                                        fadeOut(animationSpec = fadeSpring))
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "FolderNavigationTransition"
+            ) { targetFolderPath ->
+                val targetFolderFile = remember(targetFolderPath) { File(targetFolderPath) }
+                val folderItems = if (targetFolderPath == currentFolder.absolutePath) {
+                    items
+                } else {
+                    remember(targetFolderPath) { fileManager.listFilesInDirSync(targetFolderFile) }
+                }
+                val folderListState = remember(targetFolderPath) {
+                    val saved = folderScrollPositions[targetFolderPath]
+                    LazyListState(
+                        firstVisibleItemIndex = saved?.first ?: 0,
+                        firstVisibleItemScrollOffset = saved?.second ?: 0
                     )
                 }
-            } else if (items.isEmpty() && searchQuery.isNotBlank() && !isLoading) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            focusManager.clearFocus()
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.outline
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No fonts found matching \"$searchQuery\"",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Searched across all subfolders",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
+
+                LaunchedEffect(folderListState, targetFolderPath) {
+                    snapshotFlow {
+                        folderListState.firstVisibleItemIndex to folderListState.firstVisibleItemScrollOffset
+                    }.collect { pos ->
+                        folderScrollPositions[targetFolderPath] = pos
+                    }
                 }
-            } else {
-                LazyColumn(
-                    state = lazyListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(items, key = { it.uri.toString() }) { item ->
-                        val isSelected = item.uri in selectedUris
 
-                        val fontKey = remember(item.uri) { item.file?.absolutePath ?: item.uri.toString() }
-                        var liveFontFamily by remember(fontKey) {
-                            mutableStateOf(if (item.isDirectory) FontFamily.Default else fileManager.getCachedFontFamily(fontKey))
-                        }
+                LaunchedEffect(folderListState.isScrollInProgress) {
+                    if (folderListState.isScrollInProgress) {
+                        focusManager.clearFocus()
+                    }
+                }
 
-                        LaunchedEffect(fontKey, item.isDirectory) {
-                            if (!item.isDirectory && liveFontFamily == null) {
-                                val loaded = fileManager.loadFontFamilyAsync(item)
-                                if (loaded != null) {
-                                    liveFontFamily = loaded
-                                }
-                            }
-                        }
-
-                        val expressiveShape = ExpressiveIconShapes.rememberRandomShape()
-                        val lowerName = remember(item.name) { item.name.lowercase() }
-                        val isFont = remember(lowerName) {
-                            lowerName.endsWith(".ttf") || lowerName.endsWith(".otf") || lowerName.endsWith(".ttc") || lowerName.endsWith(".woff") || lowerName.endsWith(".woff2")
-                        }
-
-                        Card(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (folderItems.isEmpty() && searchQuery.isBlank() && !isLoading) {
+                        Column(
                             modifier = Modifier
-                                .animateItem()
-                                .pressScale(0.97f)
-                                .fillMaxWidth()
-                                .height(72.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        if (isSelectionMode) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            if (isSelected) selectedUris.remove(item.uri)
-                                            else selectedUris.add(item.uri)
-                                            if (selectedUris.isEmpty()) isSelectionMode = false
-                                        } else {
-                                            folderScrollPositions[currentFolder.absolutePath] = Pair(lazyListState.firstVisibleItemIndex, lazyListState.firstVisibleItemScrollOffset)
-                                            onLastTappedItemUriChange(item.uri)
-                                            if (item.isDirectory && item.file != null) {
-                                                breadcrumbs.add(
-                                                    BreadcrumbItem(title = item.name, uri = item.uri, file = item.file)
-                                                )
-                                                onCurrentFolderChange(item.file)
-                                                searchQuery = ""
-                                            } else {
-                                                onFontSelected(item)
-                                            }
+                                .align(Alignment.Center)
+                                .padding(32.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    focusManager.clearFocus()
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(56.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "This folder is empty",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Tap + to add fonts, folders, or copy files to Android/media/com.xfont.app/fonts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    } else if (folderItems.isEmpty() && searchQuery.isNotBlank() && !isLoading) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(32.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    focusManager.clearFocus()
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(56.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "No fonts found matching \"$searchQuery\"",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Searched across all subfolders",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = folderListState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(folderItems, key = { it.uri.toString() }) { item ->
+                                val isSelected = item.uri in selectedUris
+
+                                val fontKey = remember(item.uri) { item.file?.absolutePath ?: item.uri.toString() }
+                                var liveFontFamily by remember(fontKey) {
+                                    mutableStateOf(if (item.isDirectory) FontFamily.Default else fileManager.getCachedFontFamily(fontKey))
+                                }
+
+                                LaunchedEffect(fontKey, item.isDirectory) {
+                                    if (!item.isDirectory && liveFontFamily == null) {
+                                        val loaded = fileManager.loadFontFamilyAsync(item)
+                                        if (loaded != null) {
+                                            liveFontFamily = loaded
                                         }
-                                    },
+                                    }
+                                }
+
+                                val expressiveShape = remember(fontKey, folderVisitSeed) {
+                                    ExpressiveIconShapes.shapeFor(fontKey, folderVisitSeed)
+                                }
+                                val lowerName = remember(item.name) { item.name.lowercase() }
+                                val isFont = remember(lowerName) {
+                                    lowerName.endsWith(".ttf") || lowerName.endsWith(".otf") || lowerName.endsWith(".ttc") || lowerName.endsWith(".woff") || lowerName.endsWith(".woff2")
+                                }
+
+                                Card(
+                                    modifier = Modifier
+                                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                        .pressScale(0.97f)
+                                        .fillMaxWidth()
+                                        .height(72.dp)
+                                        .combinedClickable(
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                if (isSelectionMode) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (isSelected) selectedUris.remove(item.uri)
+                                                    else selectedUris.add(item.uri)
+                                                    if (selectedUris.isEmpty()) isSelectionMode = false
+                                                } else {
+                                                    folderScrollPositions[targetFolderPath] = Pair(
+                                                        folderListState.firstVisibleItemIndex,
+                                                        folderListState.firstVisibleItemScrollOffset
+                                                    )
+                                                    onLastTappedItemUriChange(item.uri)
+                                                    if (item.isDirectory && item.file != null) {
+                                                        breadcrumbs.add(
+                                                            BreadcrumbItem(title = item.name, uri = item.uri, file = item.file)
+                                                        )
+                                                        onCurrentFolderChange(item.file)
+                                                        searchQuery = ""
+                                                    } else {
+                                                        onFontSelected(item)
+                                                    }
+                                                }
+                                            },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         if (!isSelectionMode) {
@@ -681,8 +715,16 @@ fun HomeScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .clip(expressiveShape)
-                                        .background(shapeBgColor),
+                                        .drawWithCache {
+                                            val outline = expressiveShape.createOutline(size, layoutDirection, this)
+                                            onDrawBehind {
+                                                when (outline) {
+                                                    is Outline.Generic -> drawPath(outline.path, color = shapeBgColor)
+                                                    is Outline.Rounded -> drawOutline(outline, color = shapeBgColor)
+                                                    is Outline.Rectangle -> drawOutline(outline, color = shapeBgColor)
+                                                }
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (item.isDirectory) {
@@ -770,6 +812,8 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+        }
             }
         }
 

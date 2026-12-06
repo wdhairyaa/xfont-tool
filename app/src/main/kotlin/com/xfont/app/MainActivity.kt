@@ -167,7 +167,10 @@ class MainActivity : ComponentActivity() {
                     BreadcrumbItem(title = "Fonts", uri = Uri.fromFile(rootFontsDir), file = rootFontsDir)
                 )
             }
-            val homeListState = rememberLazyListState()
+            var folderVisitCounter by remember { mutableIntStateOf(1) }
+            val folderVisitSeeds = remember {
+                mutableMapOf<String, Int>().apply { put(rootFontsDir.absolutePath, 1) }
+            }
             var lastTappedItemUri by remember { mutableStateOf<Uri?>(null) }
             val folderScrollPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
             var searchFocusTrigger by remember { mutableIntStateOf(0) }
@@ -251,24 +254,28 @@ class MainActivity : ComponentActivity() {
                                                     HomeScreen(
                                                         fileManager = fileManager,
                                                         currentFolder = currentFolder,
-                                                        onCurrentFolderChange = { currentFolder = it },
+                                                        onCurrentFolderChange = { newFolder ->
+                                                            folderVisitCounter++
+                                                            folderVisitSeeds[newFolder.absolutePath] = folderVisitCounter
+                                                            currentFolder = newFolder
+                                                        },
                                                         breadcrumbs = breadcrumbs,
-                                                        lazyListState = homeListState,
+                                                        folderVisitSeed = folderVisitSeeds[currentFolder.absolutePath] ?: 1,
                                                         lastTappedItemUri = lastTappedItemUri,
                                                         onLastTappedItemUriChange = { lastTappedItemUri = it },
                                                         folderScrollPositions = folderScrollPositions,
                                                         searchFocusTrigger = searchFocusTrigger,
                                                         isFabExpanded = isFabExpanded,
                                                         onFabExpandedChange = { isFabExpanded = it },
-                                                        isActive = (selectedTab == 0),
+                                                        isActive = (currentDestination is AppDestination.MainTabs && selectedTab == 0),
                                                         triggerAddFont = triggerAddFont,
                                                         triggerAddFolder = triggerAddFolder,
                                                         triggerCreateFolder = triggerCreateFolder,
+                                                        onResetSearchFocusTrigger = { searchFocusTrigger = 0 },
                                                         onResetTriggerAddFont = { triggerAddFont = 0 },
                                                         onResetTriggerAddFolder = { triggerAddFolder = 0 },
                                                         onResetTriggerCreateFolder = { triggerCreateFolder = 0 },
                                                         onFontSelected = { fontItem ->
-                                                            folderScrollPositions[currentFolder.absolutePath] = Pair(homeListState.firstVisibleItemIndex, homeListState.firstVisibleItemScrollOffset)
                                                             lastTappedItemUri = fontItem.uri
                                                             currentDestination = AppDestination.Preview(fontItem)
                                                         }
