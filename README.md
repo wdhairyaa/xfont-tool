@@ -5,7 +5,7 @@
 ### Modern Material 3 Expressive Font Manager & Custom Font Installer
 **Designed specifically for Realme UI, ColorOS, and OxygenOS**
 
-[![Release](https://img.shields.io/badge/Release-v1.15-7C4DFF?style=for-the-badge&logo=android)](https://github.com/wdhairyaa/xfont-tool/releases)
+[![Release](https://img.shields.io/badge/Release-v2.0-7C4DFF?style=for-the-badge&logo=android)](https://github.com/wdhairyaa/xfont-tool/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%20--%2015-34A853?style=for-the-badge&logo=android)](https://github.com/wdhairyaa/xfont-tool)
 [![Tested On](https://img.shields.io/badge/Tested%20On-Realme%20UI%206.0%20(Android%2015)-FF5252?style=for-the-badge&logo=oppo)](https://github.com/wdhairyaa/xfont-tool)
 [![Theme](https://img.shields.io/badge/UI-Material%203%20Expressive-6750A4?style=for-the-badge)](https://github.com/wdhairyaa/xfont-tool)
@@ -31,7 +31,7 @@ Inspired by and built as a modern replacement for legacy tools like **zFont**, x
 
 > [!NOTE]
 > **Real-World Tested on Realme UI 6.0 (Android 15)**  
-> xFont Tool v1.11 has been verified and tested on **Realme UI 6.0 running Android 15**. Because ColorOS, Realme UI, and OxygenOS share the unified codebase, it is designed to work across recent and legacy versions. **Community testing and feedback on other ColorOS/OxygenOS versions and devices are warmly welcomed!**
+> xFont Tool v2.0 has been verified and tested on **Realme UI 6.0 running Android 15**. Because ColorOS, Realme UI, and OxygenOS share the unified codebase, it is designed to work across recent and legacy versions. **Community testing and feedback on other ColorOS/OxygenOS versions and devices are warmly welcomed!**
 
 ---
 
@@ -47,12 +47,19 @@ Inspired by and built as a modern replacement for legacy tools like **zFont**, x
 
 ## ✨ Features
 
+### 🌐 Online Google Fonts Browser *(New in v2.0)*
+- **Dedicated Fonts Tab**: Swipe left from Home (or tap `Fonts` in the floating capsule bar) to browse the full Google Fonts catalog directly inside the app.
+- **Search & Category Filters**: Instant search bar plus filter chips for **Variable**, **Sans Serif**, **Serif**, **Display**, **Handwriting**, and **Monospace**.
+- **Floating Live Preview Popup**: Tap any font in the catalog to temporarily fetch its Regular/400/Variable weight and inspect an editable live preview card (Sentence Case, All Caps, Numerals, Emoji support) without downloading the entire family.
+- **Smart Caching & `GFonts/` Organization**: Downloads save directly into `Fonts/GFonts/<FamilyName>/` with automatic reuse of any cached preview file and automatic cleanup of un-downloaded temporary previews on exit.
+- **Sync-Aware Status Badges**: Shows a live progress ring while downloading and switches to a check/tick badge once installed in `GFonts/`.
+
 ### 🎨 Material 3 Expressive (M3E) & Pure AMOLED Design
-- **16 Parametric Expressive Shapes**: File and folder item icons are enclosed within randomized organic M3 Expressive silhouettes—scalloped cookies, 4-leaf clovers, sunny bursts, gem cuts, squircles, and arches.
+- **Material You Dynamic App Icon**: The serif `xF` adaptive icon dynamically adapts both its background and glyph colors to your wallpaper's Material You palette on Android 12+.
+- **16 Official `graphics-shapes` Silhouettes**: File and folder item icons sit atop mathematically normalized cubic-Bezier M3 Expressive shapes (cookies, clovers, sunny bursts, arches, squircles) rendered with unclipped layered vector paths and stable per-folder-visit seeding.
 - **Pure AMOLED Pitch Black Theme**: True `#000000` dark mode tailored for OLED/AMOLED displays, maximizing battery savings and visual contrast.
 - **Dynamic Theming & Static Palettes**: Fully supports Android 12+ wallpaper-extracted Material You color schemes, or customizable static palettes.
-- **Modern Floating Navigation**: Centered capsule navbar with animated tab indicators, speed-dial FAB, and an elevated contextual action pill during multi-selection.
-- **Fluid Gestures**: Horizontal swipe navigation between Home and Settings with Spring physics.
+- **Modern Floating Navigation & Haptics**: Centered 3-tab capsule navbar (`Fonts` | `Home` | `Settings`) with animated tab indicators, speed-dial FAB, spring press-scale physics, parallax navigation, and tactile haptic feedback.
 - **Optimized Density**: Refined 95% UI scaling by default for sharp typography on high-DPI displays.
 
 ### 🧪 Embedded Variable Font Engine (`fonttools`)
@@ -88,7 +95,7 @@ flowchart LR
 ```
 
 ### Detailed Steps:
-1. **Download & Install**: Grab the latest `xfont-tool-v1.15.apk` from the [Releases](https://github.com/wdhairyaa/xfont-tool/releases) section and install it.
+1. **Download & Install**: Grab the latest `xfont-tool-v2.0.apk` from the [Releases](https://github.com/wdhairyaa/xfont-tool/releases) section and install it.
 2. **Add Your Fonts**: Tap the **+** FAB to import any `.ttf`, `.otf`, or variable font files or whole font folders.
 3. **Customize / Preview**: Tap the font to enter preview mode. For variable fonts, tweak the sliders to your preferred weight or optical size.
 4. **Build Font APK**: Tap **Apply Font**, then tap **Install Font APK** and confirm installation in the system package installer.

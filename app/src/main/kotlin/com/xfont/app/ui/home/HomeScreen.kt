@@ -144,6 +144,7 @@ fun HomeScreen(
     triggerAddFont: Int = 0,
     triggerAddFolder: Int = 0,
     triggerCreateFolder: Int = 0,
+    catalogRefreshTrigger: Int = 0,
     onResetSearchFocusTrigger: () -> Unit = {},
     onResetTriggerAddFont: () -> Unit = {},
     onResetTriggerAddFolder: () -> Unit = {},
@@ -268,6 +269,12 @@ fun HomeScreen(
 
     LaunchedEffect(currentFolder, searchQuery) {
         refreshCurrentDirectory()
+    }
+
+    LaunchedEffect(catalogRefreshTrigger) {
+        if (catalogRefreshTrigger > 0) {
+            refreshCurrentDirectory(forceRefresh = true)
+        }
     }
 
     LaunchedEffect(items) {

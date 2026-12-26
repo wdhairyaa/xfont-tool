@@ -12,8 +12,8 @@ android {
     applicationId = "com.xfont.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 115
-    versionName = "1.15"
+    versionCode = 200
+    versionName = "2.0"
 
     ndk {
       abiFilters += listOf("arm64-v8a", "x86_64")

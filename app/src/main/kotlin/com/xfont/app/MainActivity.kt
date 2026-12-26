@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -99,6 +100,7 @@ import com.xfont.app.model.FontItem
 import com.xfont.app.model.ThemeConfig
 import com.xfont.app.model.ThemeMode
 import com.xfont.app.ui.apply.ApplyFontScreen
+import com.xfont.app.ui.gfonts.GoogleFontsScreen
 import com.xfont.app.ui.home.HomeScreen
 import com.xfont.app.ui.preview.FontPreviewScreen
 import com.xfont.app.ui.settings.SettingsScreen
@@ -113,6 +115,15 @@ sealed class AppDestination {
 }
 
 class MainActivity : ComponentActivity() {
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            try {
+                File(cacheDir, "gf_full_preview").deleteRecursively()
+            } catch (_: Exception) {}
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -174,6 +185,8 @@ class MainActivity : ComponentActivity() {
             var lastTappedItemUri by remember { mutableStateOf<Uri?>(null) }
             val folderScrollPositions = remember { mutableMapOf<String, Pair<Int, Int>>() }
             var searchFocusTrigger by remember { mutableIntStateOf(0) }
+            var gFontsSearchFocusTrigger by remember { mutableIntStateOf(0) }
+            var catalogRefreshTrigger by remember { mutableIntStateOf(0) }
             var isFabExpanded by remember { mutableStateOf(false) }
             var triggerAddFont by remember { mutableIntStateOf(0) }
             var triggerAddFolder by remember { mutableIntStateOf(0) }
@@ -191,8 +204,8 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides scaledDensity) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         var currentDestination by remember { mutableStateOf<AppDestination>(AppDestination.MainTabs) }
-                        var selectedTab by remember { mutableIntStateOf(0) }
-                        val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+                        var selectedTab by remember { mutableIntStateOf(1) }
+                        val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
                         val pagerScope = rememberCoroutineScope()
 
                         // Synchronize selected tab with horizontal pager swipe position
@@ -200,9 +213,9 @@ class MainActivity : ComponentActivity() {
                             selectedTab = pagerState.currentPage
                         }
 
-                        BackHandler(enabled = currentDestination is AppDestination.MainTabs && selectedTab == 1) {
+                        BackHandler(enabled = currentDestination is AppDestination.MainTabs && selectedTab != 1) {
                             pagerScope.launch {
-                                pagerState.animateScrollToPage(0)
+                                pagerState.animateScrollToPage(1)
                             }
                         }
 
@@ -243,14 +256,23 @@ class MainActivity : ComponentActivity() {
                             when (dest) {
                                 is AppDestination.MainTabs -> {
                                     Box(modifier = Modifier.fillMaxSize()) {
-                                        // Seamless interactive swipe gesture between Home and Settings
+                                        // Seamless interactive swipe gesture between Google Fonts, Home, and Settings
                                         HorizontalPager(
                                             state = pagerState,
                                             modifier = Modifier.fillMaxSize(),
-                                            beyondViewportPageCount = 1
+                                            beyondViewportPageCount = 2
                                         ) { page ->
                                             when (page) {
                                                 0 -> {
+                                                    GoogleFontsScreen(
+                                                        fileManager = fileManager,
+                                                        isActive = (currentDestination is AppDestination.MainTabs && selectedTab == 0),
+                                                        searchFocusTrigger = gFontsSearchFocusTrigger,
+                                                        onResetSearchFocusTrigger = { gFontsSearchFocusTrigger = 0 },
+                                                        onFontDownloaded = { catalogRefreshTrigger++ }
+                                                    )
+                                                }
+                                                1 -> {
                                                     HomeScreen(
                                                         fileManager = fileManager,
                                                         currentFolder = currentFolder,
@@ -267,10 +289,11 @@ class MainActivity : ComponentActivity() {
                                                         searchFocusTrigger = searchFocusTrigger,
                                                         isFabExpanded = isFabExpanded,
                                                         onFabExpandedChange = { isFabExpanded = it },
-                                                        isActive = (currentDestination is AppDestination.MainTabs && selectedTab == 0),
+                                                        isActive = (currentDestination is AppDestination.MainTabs && selectedTab == 1),
                                                         triggerAddFont = triggerAddFont,
                                                         triggerAddFolder = triggerAddFolder,
                                                         triggerCreateFolder = triggerCreateFolder,
+                                                        catalogRefreshTrigger = catalogRefreshTrigger,
                                                         onResetSearchFocusTrigger = { searchFocusTrigger = 0 },
                                                         onResetTriggerAddFont = { triggerAddFont = 0 },
                                                         onResetTriggerAddFolder = { triggerAddFolder = 0 },
@@ -281,7 +304,7 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                 }
-                                                1 -> {
+                                                2 -> {
                                                     SettingsScreen(
                                                         themeConfig = themeConfig,
                                                         onThemeConfigChange = { updateTheme(it) },
@@ -306,10 +329,14 @@ class MainActivity : ComponentActivity() {
                                             onFabToggle = { isFabExpanded = !isFabExpanded },
                                             onSearchClick = {
                                                 isFabExpanded = false
-                                                pagerScope.launch {
-                                                    pagerState.animateScrollToPage(0)
+                                                if (selectedTab == 0) {
+                                                    gFontsSearchFocusTrigger++
+                                                } else {
+                                                    pagerScope.launch {
+                                                        pagerState.animateScrollToPage(1)
+                                                    }
+                                                    searchFocusTrigger++
                                                 }
-                                                searchFocusTrigger++
                                             },
                                             onAddFont = { triggerAddFont++ },
                                             onAddFolder = { triggerAddFolder++ },
@@ -368,7 +395,7 @@ fun FloatingNavBar(
     ) {
         // Speed dial popup options aligned directly above the centered FAB
         AnimatedVisibility(
-            visible = selectedTab == 0 && isFabExpanded,
+            visible = selectedTab == 1 && isFabExpanded,
             enter = fadeIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)) +
                     expandVertically(
                         animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
@@ -462,9 +489,9 @@ fun FloatingNavBar(
                 ) {
                     FloatingNavTabItem(
                         selected = selectedTab == 0,
-                        icon = Icons.Outlined.Folder,
-                        label = "Home",
-                        targetWidth = 108.dp,
+                        icon = Icons.Outlined.Language,
+                        label = "Fonts",
+                        targetWidth = 98.dp,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onTabSelected(0)
@@ -472,12 +499,22 @@ fun FloatingNavBar(
                     )
                     FloatingNavTabItem(
                         selected = selectedTab == 1,
-                        icon = Icons.Outlined.Settings,
-                        label = "Settings",
-                        targetWidth = 124.dp,
+                        icon = Icons.Outlined.Folder,
+                        label = "Home",
+                        targetWidth = 98.dp,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onTabSelected(1)
+                        }
+                    )
+                    FloatingNavTabItem(
+                        selected = selectedTab == 2,
+                        icon = Icons.Outlined.Settings,
+                        label = "Settings",
+                        targetWidth = 112.dp,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTabSelected(2)
                         }
                     )
                 }
@@ -485,7 +522,7 @@ fun FloatingNavBar(
 
             // Right Rounded Square FAB
             val fabRotation by animateFloatAsState(
-                targetValue = if (selectedTab == 0 && isFabExpanded) 45f else 0f,
+                targetValue = if (selectedTab == 1 && isFabExpanded) 45f else 0f,
                 animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
                 label = "fabRotation"
             )
@@ -493,7 +530,7 @@ fun FloatingNavBar(
             Surface(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (selectedTab == 0) {
+                    if (selectedTab == 1) {
                         onFabToggle()
                     } else {
                         onSearchClick()
@@ -513,14 +550,14 @@ fun FloatingNavBar(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     AnimatedContent(
-                        targetState = selectedTab,
+                        targetState = selectedTab == 1,
                         transitionSpec = {
                             (scaleIn(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.7f) + fadeIn(tween(180))) togetherWith
                                     (scaleOut(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow), targetScale = 0.7f) + fadeOut(tween(130)))
                         },
                         label = "fabIconTransition"
-                    ) { tab ->
-                        if (tab == 0) {
+                    ) { isHomeTab ->
+                        if (isHomeTab) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = if (isFabExpanded) "Close add options" else "Add options",
